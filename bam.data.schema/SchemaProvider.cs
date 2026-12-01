@@ -397,6 +397,12 @@ namespace Bam.Data.Schema
 
         private static string ResolveIndexColumn(Type tableType, string propertyOrColumnName, HashSet<string> columnNames)
         {
+            // The exact name first: a synthesized foreign key column keeps digits and underscores (Tier2PlanId). Then the
+            // name as property columns are named (LettersOnly).
+            if (columnNames.Contains(propertyOrColumnName))
+            {
+                return propertyOrColumnName;
+            }
             string column = propertyOrColumnName.LettersOnly();
             if (!columnNames.Contains(column))
             {

@@ -61,6 +61,57 @@ namespace Bam.Data.Schema.Tests
         }
 
         [UnitTest]
+        public void AcceptAnIndexOnAForeignKeyColumnWhoseNameHasDigits()
+        {
+            When.A<SchemaProvider>("creates a schema for a child whose index names a synthesized foreign key column with a digit in it",
+                () => new SchemaProvider(),
+                provider =>
+                {
+                    DaoSchemaDefinitionCreateResult result = provider.CreateDaoSchemaDefinition(new[] { typeof(Tier2Plan), typeof(Tier2Member) }, "DigitFkSchema" + 8.RandomLetters());
+                    Table member = (Table)result.DaoSchemaDefinition.Tables.First(t => t.Name.Contains("Member"));
+                    string columns = string.Join(",", member.Columns.Select(c => c.Name).Concat(member.ForeignKeys.Select(f => f.Name)));
+                    return new DigitOutcome(member.Indexes.Select(i => new TableIndexModel(i).Arguments).ToArray(), columns);
+                })
+                .TheTest
+                .ShouldPass<DigitOutcome>((because, outcome) =>
+                {
+                    because.ItsTrue($"the index names the column exactly ({string.Join(" | ", outcome.Arguments)}; columns {outcome.Columns})",
+                        outcome.Arguments.Length == 1 && outcome.Arguments[0] == "\"Tier2PlanId\"");
+                })
+                .SoBeHappy()
+                .UnlessItFailed();
+        }
+
+        [UnitTest]
+        public void GenerateAnInheritanceSchemaWhenABasePropertyIsIndexed()
+        {
+            When.A<TypeInheritanceSchemaProvider>("creates a per-level schema for a derived POCO whose base declares an [Index] property",
+                () => new TypeInheritanceSchemaProvider(),
+                provider =>
+                {
+                    try
+                    {
+                        DaoSchemaDefinitionCreateResult result = provider.CreateDaoSchemaDefinition(new[] { typeof(InheritedIndexedThing) }, "InheritIndexSchema" + 8.RandomLetters());
+                        int indexes = result.DaoSchemaDefinition.Tables.OfType<Table>().Sum(t => t.Indexes.Length);
+                        return new InheritanceOutcome(null, result.DaoSchemaDefinition.Tables.Length, indexes);
+                    }
+                    catch (Exception ex)
+                    {
+                        return new InheritanceOutcome(ex.Message, 0, 0);
+                    }
+                })
+                .TheTest
+                .ShouldPass<InheritanceOutcome>((because, outcome) =>
+                {
+                    because.ItsTrue($"generation succeeds ({outcome.Error})", outcome.Error == null);
+                    because.ItsTrue($"with a table per level ({outcome.Tables})", outcome.Tables >= 2);
+                    because.ItsTrue($"and no indexes carried until bam.data.schema#8 routes them ({outcome.Indexes})", outcome.Indexes == 0);
+                })
+                .SoBeHappy()
+                .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void RefuseAnIndexNamingSomethingThatIsNotAColumn()
         {
             When.A<SchemaProvider>("creates a schema for a POCO whose class-level index names a property it doesn't have",
@@ -102,6 +153,10 @@ namespace Bam.Data.Schema.Tests
         }
 
         private sealed record IndexOutcome(string[] Arguments);
+
+        private sealed record DigitOutcome(string[] Arguments, string Columns);
+
+        private sealed record InheritanceOutcome(string? Error, int Tables, int Indexes);
     }
 
     public abstract class KeyedThingBase
@@ -138,6 +193,36 @@ namespace Bam.Data.Schema.Tests
         public ulong Id { get; set; }
 
         public string Note { get; set; } = null!;
+    }
+
+    public class Tier2Plan
+    {
+        public ulong Id { get; set; }
+
+        public string Name { get; set; } = null!;
+
+        public virtual List<Tier2Member> Members { get; set; } = null!;
+    }
+
+    [Index("Tier2PlanId")]
+    public class Tier2Member
+    {
+        public ulong Id { get; set; }
+
+        public string Handle { get; set; } = null!;
+    }
+
+    public class IndexedBaseThing
+    {
+        public ulong Id { get; set; }
+
+        [Index]
+        public string Code { get; set; } = null!;
+    }
+
+    public class InheritedIndexedThing : IndexedBaseThing
+    {
+        public string Extra { get; set; } = null!;
     }
 
     [Index("Nope")]

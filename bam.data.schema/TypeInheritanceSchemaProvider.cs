@@ -51,5 +51,17 @@ namespace Bam.Data.Schema
                 });
             }
         }
+
+        /// <summary>
+        /// Does nothing: this provider keeps each level of a type hierarchy in its own table, so an index has to be routed to
+        /// the level whose table holds its columns, which isn't built yet (bam.data.schema#8). Resolving a POCO's indexes
+        /// against the top-level table, as the base provider does, would refuse an index on an inherited property.
+        /// </summary>
+        /// <param name="tableType">The POCO type.</param>
+        /// <param name="schemaManager">The schema manager holding the table.</param>
+        /// <param name="tableName">The table's name.</param>
+        protected override void AddSchemaIndexes(Type tableType, DaoSchemaManager schemaManager, string tableName)
+        {
+        }
     }
 }
