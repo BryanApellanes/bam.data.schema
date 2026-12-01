@@ -327,6 +327,13 @@ namespace Bam.Data.Schema
             {
                 schemaManager.SetXref(GetTableNameForType(xref.Left, tableNameProvider), GetTableNameForType(xref.Right, tableNameProvider));
             }
+
+            // Indexes go last, once every column exists: an index may name a foreign key column the POCO doesn't declare,
+            // which is only added above.
+            foreach (Type tableType in typeSchema.Tables)
+            {
+                AddSchemaIndexes(tableType, schemaManager, GetTableNameForType(tableType, tableNameProvider ?? new EchoTypeTableNameProvider()));
+            }
         }
 
         protected virtual void AddSchemaTables(TypeSchema typeSchema, DaoSchemaManager schemaManager, ITypeTableNameProvider? tableNameProvider = null)
@@ -339,7 +346,6 @@ namespace Bam.Data.Schema
                 schemaManager.ExecutePreColumnAugmentations(tableName);
                 AddPropertyColumns(tableType, schemaManager, typeSchema.DefaultDataTypeBehavior);
                 schemaManager.ExecutePostColumnAugmentations(tableName);
-                AddSchemaIndexes(tableType, schemaManager, tableName);
             }
         }
 
@@ -348,7 +354,7 @@ namespace Bam.Data.Schema
         /// included), onto its table so the generated DAO declares them. A class-level attribute names POCO properties; each
         /// is resolved to its column name the same way columns are named. A property-level attribute indexes that property's
         /// column. An index naming something that is not a column of the table fails generation rather than the first schema
-        /// ensure.
+        /// ensure. Runs after foreign key columns are added, so an index can name one the POCO doesn't declare.
         /// </summary>
         /// <param name="tableType">The POCO type.</param>
         /// <param name="schemaManager">The schema manager holding the table.</param>

@@ -40,6 +40,27 @@ namespace Bam.Data.Schema.Tests
         }
 
         [UnitTest]
+        public void AcceptAnIndexOnAForeignKeyColumnThePocoDoesNotDeclare()
+        {
+            When.A<SchemaProvider>("creates a schema for a child POCO whose index names the foreign key column its parent's collection adds",
+                () => new SchemaProvider(),
+                provider =>
+                {
+                    DaoSchemaDefinitionCreateResult result = provider.CreateDaoSchemaDefinition(new[] { typeof(IndexedParent), typeof(IndexedChild) }, "FkIndexSchema" + 8.RandomLetters());
+                    Table child = (Table)result.DaoSchemaDefinition.GetTable("IndexedChild");
+                    return child.Indexes.Select(i => new TableIndexModel(i).Arguments).ToArray();
+                })
+                .TheTest
+                .ShouldPass<string[]>((because, arguments) =>
+                {
+                    because.ItsTrue($"the index on the synthesized IndexedParentId column was carried ({string.Join(" | ", arguments)})",
+                        arguments.Length == 1 && arguments[0] == "\"IndexedParentId\"");
+                })
+                .SoBeHappy()
+                .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void RefuseAnIndexNamingSomethingThatIsNotAColumn()
         {
             When.A<SchemaProvider>("creates a schema for a POCO whose class-level index names a property it doesn't have",
@@ -100,6 +121,23 @@ namespace Bam.Data.Schema.Tests
 
         [Index]
         public string Label { get; set; } = null!;
+    }
+
+    public class IndexedParent
+    {
+        public ulong Id { get; set; }
+
+        public string Name { get; set; } = null!;
+
+        public virtual List<IndexedChild> Children { get; set; } = null!;
+    }
+
+    [Index("IndexedParentId")]
+    public class IndexedChild
+    {
+        public ulong Id { get; set; }
+
+        public string Note { get; set; } = null!;
     }
 
     [Index("Nope")]
