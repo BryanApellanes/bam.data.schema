@@ -339,7 +339,64 @@ namespace Bam.Data.Schema
                 schemaManager.ExecutePreColumnAugmentations(tableName);
                 AddPropertyColumns(tableType, schemaManager, typeSchema.DefaultDataTypeBehavior);
                 schemaManager.ExecutePostColumnAugmentations(tableName);
+                AddSchemaIndexes(tableType, schemaManager, tableName);
             }
+        }
+
+        /// <summary>
+        /// Carries the <see cref="IndexAttribute"/>s declared on a POCO, on the class or on its properties (inherited ones
+        /// included), onto its table so the generated DAO declares them. A class-level attribute names POCO properties; each
+        /// is resolved to its column name the same way columns are named. A property-level attribute indexes that property's
+        /// column. An index naming something that is not a column of the table fails generation rather than the first schema
+        /// ensure.
+        /// </summary>
+        /// <param name="tableType">The POCO type.</param>
+        /// <param name="schemaManager">The schema manager holding the table.</param>
+        /// <param name="tableName">The table's name.</param>
+        protected virtual void AddSchemaIndexes(Type tableType, DaoSchemaManager schemaManager, string tableName)
+        {
+            ITable table = schemaManager.GetTable(tableName);
+            HashSet<string> columnNames = new HashSet<string>(table.Columns.Select(c => c.Name).Concat(table.ForeignKeys.Select(fk => fk.Name)), StringComparer.Ordinal);
+            List<TableIndex> indexes = new List<TableIndex>();
+            foreach (IndexAttribute attribute in tableType.GetCustomAttributes<IndexAttribute>(true))
+            {
+                if (attribute.ColumnNames.Length == 0)
+                {
+                    throw new InvalidOperationException($"The class-level [Index] on {tableType.FullName} must name at least one property.");
+                }
+                if (attribute.ColumnOrders != null && attribute.ColumnOrders.Length != attribute.ColumnNames.Length)
+                {
+                    throw new InvalidOperationException($"The class-level [Index] on {tableType.FullName} has {attribute.ColumnOrders.Length} ColumnOrders for {attribute.ColumnNames.Length} columns.");
+                }
+                string[] resolved = attribute.ColumnNames.Select(name => ResolveIndexColumn(tableType, name, columnNames)).ToArray();
+                indexes.Add(TableIndex.FromAttribute(attribute, resolved, false));
+            }
+            foreach (PropertyInfo property in tableType.GetProperties().Where(p => p.CanWrite))
+            {
+                foreach (IndexAttribute attribute in property.GetCustomAttributes<IndexAttribute>(true))
+                {
+                    string column = ResolveIndexColumn(tableType, property.Name, columnNames);
+                    indexes.Add(TableIndex.FromAttribute(attribute, new[] { column }, true));
+                }
+            }
+            foreach (TableIndex index in indexes)
+            {
+                IDaoSchemaManagerResult result = schemaManager.AddIndex(tableName, index);
+                if (!result.Success)
+                {
+                    throw new InvalidOperationException($"The [Index] on {tableType.FullName} could not be added to table {tableName}: {result.ExceptionMessage ?? result.Message}");
+                }
+            }
+        }
+
+        private static string ResolveIndexColumn(Type tableType, string propertyOrColumnName, HashSet<string> columnNames)
+        {
+            string column = propertyOrColumnName.LettersOnly();
+            if (!columnNames.Contains(column))
+            {
+                throw new InvalidOperationException($"The [Index] on {tableType.FullName} names {propertyOrColumnName}, which is not a column of its table (a writable property with a column type).");
+            }
+            return column;
         }
 
         protected internal HashSet<Type> GetTableTypes(Type type)

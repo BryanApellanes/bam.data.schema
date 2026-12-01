@@ -70,6 +70,12 @@
         /// <summary>
         /// Gets the columns that are not foreign keys, used in code generation.
         /// </summary>
+        /// <summary>
+        /// The table's declared indexes, each rendered as a generated <c>[Bam.Data.Index(...)]</c> attribute's arguments.
+        /// Empty for a table that is not a <see cref="Table"/> or declares none.
+        /// </summary>
+        public TableIndexModel[] Indexes => (Model as Table)?.Indexes.Select(i => new TableIndexModel(i)).ToArray() ?? Array.Empty<TableIndexModel>();
+
         public NonForeignKeyColumnModel[] NonForeignKeyColumns
         {
             get
