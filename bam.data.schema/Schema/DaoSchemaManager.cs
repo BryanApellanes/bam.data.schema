@@ -307,6 +307,33 @@ namespace Bam.Data.Schema
         }
 
         /// <summary>
+        /// Adds an index to the specified table. The index's column names must already be columns of the table.
+        /// </summary>
+        /// <param name="tableName">The name of the table to add the index to.</param>
+        /// <param name="index">The index to add.</param>
+        /// <returns>The result of the operation.</returns>
+        public IDaoSchemaManagerResult AddIndex(string tableName, TableIndex index)
+        {
+            try
+            {
+                if (CurrentSchema.GetTable(tableName) is not Table table)
+                {
+                    throw new InvalidOperationException($"Table {tableName} was not found, or does not support indexes.");
+                }
+                table.AddIndex(index);
+                if (AutoSave)
+                {
+                    CurrentSchema.Save();
+                }
+                return new DaoSchemaManagerResult("index added");
+            }
+            catch (Exception ex)
+            {
+                return GetErrorResult(ex);
+            }
+        }
+
+        /// <summary>
         /// Add the specified column to the specified table.
         /// </summary>
         /// <param name="tableName"></param>

@@ -53,6 +53,24 @@ namespace Bam.Data.Schema
         public string ConnectionName { get; set; } = null!;
 
         /// <summary>
+        /// The indexes declared on this table, rendered onto the generated DAO class as <see cref="IndexAttribute"/>s.
+        /// </summary>
+        public TableIndex[] Indexes { get; set; } = Array.Empty<TableIndex>();
+
+        /// <summary>
+        /// Adds an index to this table.
+        /// </summary>
+        /// <param name="index">The index to add.</param>
+        public void AddIndex(TableIndex index)
+        {
+            ArgumentNullException.ThrowIfNull(index);
+            lock (_columnLock)
+            {
+                Indexes = Indexes.Append(index).ToArray();
+            }
+        }
+
+        /// <summary>
         /// Sets the C# property name for the specified column.
         /// </summary>
         /// <param name="columnName">The column name to set the property name for.</param>
