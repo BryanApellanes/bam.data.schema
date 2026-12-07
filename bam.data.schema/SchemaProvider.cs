@@ -701,11 +701,35 @@ namespace Bam.Data.Schema
             }
         }
 
+        /// <summary>
+        /// Carries a property's <see cref="TextColumnAttribute"/> into its column: an unbounded text column, or a
+        /// <c>VarChar</c> of the declared length, in place of the default <c>VarChar(4000)</c> (bam.generators#44).
+        /// </summary>
+        /// <param name="property">The property the column is for.</param>
+        /// <param name="column">The column to shape.</param>
+        /// <exception cref="InvalidOperationException">The attribute is on a property that isn't a string.</exception>
+        public static void ApplyTextColumn(PropertyInfo property, Column column)
+        {
+            if (!property.HasCustomAttributeOfType<TextColumnAttribute>(out TextColumnAttribute? textColumn))
+            {
+                return;
+            }
+
+            if (property.PropertyType != typeof(string))
+            {
+                throw new InvalidOperationException($"[{nameof(TextColumnAttribute)}] is for string properties; {property.DeclaringType?.Name}.{property.Name} is {property.PropertyType.Name}.");
+            }
+
+            column.DbDataType = textColumn!.DbDataType;
+            column.MaxLength = textColumn.DbMaxLength;
+        }
+
         protected static void AddSchemaColumn(DaoSchemaManager schemaManager, string tableName, PropertyInfo property, DataTypes dataType)
         {
             if (!property.IsEnumerable() || property.PropertyType == typeof(string))
             {
                 Column columnToAdd = new Column(property.Name.LettersOnly(), dataType);
+                ApplyTextColumn(property, columnToAdd);
                 schemaManager.AddColumn(tableName, columnToAdd);
                 if (property.HasCustomAttributeOfType<KeyAttribute>() || property.Name.Equals("Id"))
                 {
