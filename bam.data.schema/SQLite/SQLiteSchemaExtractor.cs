@@ -30,8 +30,16 @@ namespace Bam.Data.SQLite
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// A BLOB column listed in <see cref="SQLiteVectorWidths.TableName"/> is a vector column (bam.data#6) and reports
+        /// <c>vector</c>, so it extracts as <see cref="DataTypes.Vector"/> rather than a byte array.
+        /// </remarks>
         public override string GetColumnDbDataType(string tableName, string columnName)
         {
+            if (GetVectorWidths().ContainsKey(new VectorColumnKey(tableName, columnName)))
+            {
+                return "vector";
+            }
             DataTable pragmaTable = GetPragmaTable(tableName);            
             foreach(DataRow row in pragmaTable.Rows)
             {
@@ -45,8 +53,16 @@ namespace Bam.Data.SQLite
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// A vector column reports its recorded width, or an empty string for an open width that maps back to a
+        /// parameterless <c>[VectorColumn]</c>. SQLite has no other declared lengths.
+        /// </remarks>
         public override string GetColumnMaxLength(string tableName, string columnName)
         {
+            if (GetVectorWidths().TryGetValue(new VectorColumnKey(tableName, columnName), out int? dimensions) && dimensions.HasValue)
+            {
+                return dimensions.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             return string.Empty;
         }
 
@@ -138,7 +154,7 @@ ORDER BY SUBSTR(type, 2, 1), name";
         /// <inheritdoc />
         public override string[] GetTableNames()
         {
-            string sql = "SELECT Name from SQLITE_MASTER where Type = 'table' and Name <> 'sqlite_sequence'";
+            string sql = $"SELECT Name from SQLITE_MASTER where Type = 'table' and Name <> 'sqlite_sequence' and Name <> '{SQLiteVectorWidths.TableName}'";
             return Database.QuerySingleColumn<string>(sql).ToArray();
         }
 
@@ -170,10 +186,42 @@ ORDER BY SUBSTR(type, 2, 1), name";
                     return DataTypes.DateTime;
                 case "varchar":
                     return DataTypes.String;
+                case "vector":
+                    return DataTypes.Vector;
                 default:
                     return DataTypes.String;
             }
         }
+
+        Dictionary<VectorColumnKey, int?>? _vectorWidths;
+
+        /// <summary>
+        /// The vector columns recorded in <see cref="SQLiteVectorWidths.TableName"/>, with their declared widths: null for an
+        /// open width, even once a first write has fixed its width in this database, so it regenerates as an open
+        /// column. Empty when the database has no vector columns.
+        /// </summary>
+        private Dictionary<VectorColumnKey, int?> GetVectorWidths()
+        {
+            if (_vectorWidths == null)
+            {
+                Dictionary<VectorColumnKey, int?> widths = new Dictionary<VectorColumnKey, int?>();
+                DataTable exists = Database.GetDataTable($"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '{SQLiteVectorWidths.TableName}'");
+                if (exists.Rows.Count > 0)
+                {
+                    DataTable rows = Database.GetDataTable($"SELECT TableName, ColumnName, Dimensions, IsOpenWidth FROM {SQLiteVectorWidths.TableName}");
+                    foreach (DataRow row in rows.Rows)
+                    {
+                        bool openWidth = Convert.ToInt64(row["IsOpenWidth"], System.Globalization.CultureInfo.InvariantCulture) == 1;
+                        int? dimensions = openWidth || row["Dimensions"] == DBNull.Value ? null : Convert.ToInt32(row["Dimensions"], System.Globalization.CultureInfo.InvariantCulture);
+                        widths[new VectorColumnKey((string)row["TableName"], (string)row["ColumnName"])] = dimensions;
+                    }
+                }
+                _vectorWidths = widths;
+            }
+            return _vectorWidths;
+        }
+
+        private readonly record struct VectorColumnKey(string TableName, string ColumnName);
 
         Dictionary<string, DataTable> _pragmaTables;
         private DataTable GetPragmaTable(string tableName)
