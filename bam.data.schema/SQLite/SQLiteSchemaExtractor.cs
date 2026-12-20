@@ -36,20 +36,40 @@ namespace Bam.Data.SQLite
         /// </remarks>
         public override string GetColumnDbDataType(string tableName, string columnName)
         {
-            if (GetVectorWidths().ContainsKey(new VectorColumnKey(tableName, columnName)))
+            if (IsRecordedVector(tableName, columnName))
             {
                 return "vector";
             }
-            DataTable pragmaTable = GetPragmaTable(tableName);            
-            foreach(DataRow row in pragmaTable.Rows)
+            return GetDeclaredType(tableName, columnName) ?? "text";
+        }
+
+        /// <summary>
+        /// The column's declared type from <c>PRAGMA table_info</c>, or null when the table has no such column. Names match
+        /// without regard to ASCII case, as SQLite's do.
+        /// </summary>
+        private string? GetDeclaredType(string tableName, string columnName)
+        {
+            DataTable pragmaTable = GetPragmaTable(tableName);
+            foreach (DataRow row in pragmaTable.Rows)
             {
                 string rowName = (string)row["name"];
-                if (rowName.Equals(columnName))
+                if (rowName.Equals(columnName, StringComparison.OrdinalIgnoreCase))
                 {
                     return (string)row["type"];
                 }
             }
-            return "text";
+            return null;
+        }
+
+        /// <summary>
+        /// True when the column is listed in <see cref="SQLiteVectorWidths.TableName"/> and is still declared <c>BLOB</c>, as
+        /// the schema writer declares every vector column. A row the width table kept after a raw <c>DROP TABLE</c>, a
+        /// rename or a re-created column of another type doesn't turn a column into a vector.
+        /// </summary>
+        private bool IsRecordedVector(string tableName, string columnName)
+        {
+            return GetVectorWidths().ContainsKey(new VectorColumnKey(tableName, columnName))
+                && string.Equals(GetDeclaredType(tableName, columnName), "BLOB", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <inheritdoc />
@@ -59,9 +79,9 @@ namespace Bam.Data.SQLite
         /// </remarks>
         public override string GetColumnMaxLength(string tableName, string columnName)
         {
-            if (GetVectorWidths().TryGetValue(new VectorColumnKey(tableName, columnName), out int? dimensions) && dimensions.HasValue)
+            if (IsRecordedVector(tableName, columnName) && GetVectorWidths()[new VectorColumnKey(tableName, columnName)] is int dimensions)
             {
-                return dimensions.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             return string.Empty;
         }

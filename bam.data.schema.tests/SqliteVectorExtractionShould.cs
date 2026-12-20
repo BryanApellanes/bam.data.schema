@@ -62,6 +62,43 @@ namespace Bam.Data.Schema.Tests
         }
 
         [UnitTest]
+        public void IgnoreAWidthRowWhoseColumnIsNoLongerABlob()
+        {
+            When.A<string>("extracts a table re-created with raw SQL after its vector columns were recorded, Open now TEXT",
+                () => TempDirectory(),
+                directory =>
+                {
+                    try
+                    {
+                        SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "stale.db")));
+                        database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY)");
+                        SQLiteSqlStringBuilder add = new SQLiteSqlStringBuilder();
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute(3) { Name = "Fixed" });
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute { Name = "Open" });
+                        database.ExecuteSchemaScript(add, new SQLiteParameterBuilder());
+                        // A raw DROP TABLE skips the writer's width cleanup, so both width rows outlive their columns.
+                        database.ExecuteSql("DROP TABLE Doc");
+                        database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY, Fixed BLOB, Open TEXT)");
+                        SQLiteSchemaExtractor extractor = new SQLiteSchemaExtractor(database);
+                        return new StaleOutcome(Describe(extractor, "Doc", "Open"), Describe(extractor, "Doc", "Fixed"));
+                    }
+                    finally
+                    {
+                        SQLiteConnection.ClearAllPools();
+                        TryDelete(directory);
+                    }
+                })
+            .TheTest
+            .ShouldPass<StaleOutcome>((because, _, outcome) =>
+            {
+                because.ItsTrue($"a recorded column re-created as TEXT extracts as text ({outcome.Open})", outcome.Open == "String/TEXT/");
+                because.ItsTrue($"one re-created as BLOB still matches its row; the writer is what keeps the table current ({outcome.Fixed})", outcome.Fixed == "Vector/vector/3");
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void LeaveBlobsAloneWithoutAWidthTable()
         {
             When.A<string>("extracts a BLOB from a database with no vector columns",
@@ -114,6 +151,8 @@ namespace Bam.Data.Schema.Tests
             {
             }
         }
+
+        private sealed record StaleOutcome(string Open, string Fixed);
 
         private sealed record ExtractionOutcome(string[] Tables, string Fixed, string Open, string Raw, string OtherCase);
     }
