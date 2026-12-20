@@ -26,15 +26,21 @@ namespace Bam.Data.Schema.Tests
                     try
                     {
                         SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "vectors.db")));
-                        database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY, Fixed BLOB, Open BLOB, Raw BLOB)");
-                        database.ExecuteSql($"CREATE TABLE {SQLiteVectorWidths.TableName} (TableName TEXT NOT NULL, ColumnName TEXT NOT NULL, Dimensions INTEGER NULL, IsOpenWidth INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (TableName, ColumnName))");
-                        database.ExecuteSql($"INSERT INTO {SQLiteVectorWidths.TableName} VALUES ('Doc', 'Fixed', 3, 0), ('Doc', 'Open', 3, 1)");
+                        // The vector columns are added the way the schema writer adds them, so the width table and its
+                        // rows are bam.data's own; then a 3-wide write fixes the open column's width in this database.
+                        database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY, Raw BLOB)");
+                        SQLiteSqlStringBuilder add = new SQLiteSqlStringBuilder();
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute(3) { Name = "Fixed" });
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute { Name = "Open" });
+                        database.ExecuteSchemaScript(add, new SQLiteParameterBuilder());
+                        database.ExecuteSql("INSERT INTO Doc (Id, Open) VALUES (1, x'000000000000803F00000000')");
                         SQLiteSchemaExtractor extractor = new SQLiteSchemaExtractor(database);
                         return new ExtractionOutcome(
                             extractor.GetTableNames(),
-                            Describe(extractor, "Fixed"),
-                            Describe(extractor, "Open"),
-                            Describe(extractor, "Raw"));
+                            Describe(extractor, "Doc", "Fixed"),
+                            Describe(extractor, "Doc", "Open"),
+                            Describe(extractor, "Doc", "Raw"),
+                            Describe(extractor, "doc", "open"));
                     }
                     finally
                     {
@@ -49,6 +55,7 @@ namespace Bam.Data.Schema.Tests
                 because.ItsTrue($"a fixed column extracts as a 3-wide vector ({outcome.Fixed})", outcome.Fixed == "Vector/vector/3");
                 because.ItsTrue($"an open column stays open after its first write ({outcome.Open})", outcome.Open == "Vector/vector/");
                 because.ItsTrue($"an unrecorded BLOB stays a byte array ({outcome.Raw})", outcome.Raw == "ByteArray/BLOB/");
+                because.ItsTrue($"names match without regard to case, as SQLite's do ({outcome.OtherCase})", outcome.OtherCase == "Vector/vector/");
             })
             .SoBeHappy()
             .UnlessItFailed();
@@ -65,7 +72,7 @@ namespace Bam.Data.Schema.Tests
                     {
                         SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "plain.db")));
                         database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY, Raw BLOB)");
-                        return Describe(new SQLiteSchemaExtractor(database), "Raw");
+                        return Describe(new SQLiteSchemaExtractor(database), "Doc", "Raw");
                     }
                     finally
                     {
@@ -82,9 +89,9 @@ namespace Bam.Data.Schema.Tests
             .UnlessItFailed();
         }
 
-        private static string Describe(SQLiteSchemaExtractor extractor, string columnName)
+        private static string Describe(SQLiteSchemaExtractor extractor, string tableName, string columnName)
         {
-            return $"{extractor.GetColumnDataType("Doc", columnName)}/{extractor.GetColumnDbDataType("Doc", columnName)}/{extractor.GetColumnMaxLength("Doc", columnName)}";
+            return $"{extractor.GetColumnDataType(tableName, columnName)}/{extractor.GetColumnDbDataType(tableName, columnName)}/{extractor.GetColumnMaxLength(tableName, columnName)}";
         }
 
         private static string TempDirectory()
@@ -108,6 +115,6 @@ namespace Bam.Data.Schema.Tests
             }
         }
 
-        private sealed record ExtractionOutcome(string[] Tables, string Fixed, string Open, string Raw);
+        private sealed record ExtractionOutcome(string[] Tables, string Fixed, string Open, string Raw, string OtherCase);
     }
 }

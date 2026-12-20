@@ -204,7 +204,8 @@ ORDER BY SUBSTR(type, 2, 1), name";
         {
             if (_vectorWidths == null)
             {
-                Dictionary<VectorColumnKey, int?> widths = new Dictionary<VectorColumnKey, int?>();
+                // SQLite matches table and column names without regard to ASCII case, so the lookup does too.
+                Dictionary<VectorColumnKey, int?> widths = new Dictionary<VectorColumnKey, int?>(VectorColumnKeyComparer.Instance);
                 DataTable exists = Database.GetDataTable($"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '{SQLiteVectorWidths.TableName}'");
                 if (exists.Rows.Count > 0)
                 {
@@ -222,6 +223,17 @@ ORDER BY SUBSTR(type, 2, 1), name";
         }
 
         private readonly record struct VectorColumnKey(string TableName, string ColumnName);
+
+        private sealed class VectorColumnKeyComparer : IEqualityComparer<VectorColumnKey>
+        {
+            public static readonly VectorColumnKeyComparer Instance = new VectorColumnKeyComparer();
+
+            public bool Equals(VectorColumnKey x, VectorColumnKey y) =>
+                StringComparer.OrdinalIgnoreCase.Equals(x.TableName, y.TableName) && StringComparer.OrdinalIgnoreCase.Equals(x.ColumnName, y.ColumnName);
+
+            public int GetHashCode(VectorColumnKey key) =>
+                HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(key.TableName), StringComparer.OrdinalIgnoreCase.GetHashCode(key.ColumnName));
+        }
 
         Dictionary<string, DataTable> _pragmaTables;
         private DataTable GetPragmaTable(string tableName)
