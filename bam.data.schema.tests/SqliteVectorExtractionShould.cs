@@ -62,6 +62,49 @@ namespace Bam.Data.Schema.Tests
         }
 
         [UnitTest]
+        public void ExtractAWriterBuiltVectorDatabase()
+        {
+            When.A<string>("runs Extract(), the path bamdb takes, over a database whose vector columns the writer added",
+                () => TempDirectory(),
+                directory =>
+                {
+                    try
+                    {
+                        SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "extract.db")));
+                        database.ExecuteSql("CREATE TABLE [Doc] ([Id] INTEGER PRIMARY KEY)");
+                        SQLiteSqlStringBuilder add = new SQLiteSqlStringBuilder();
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute(3) { Name = "Fixed" });
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute { Name = "Open" });
+                        database.ExecuteSchemaScript(add, new SQLiteParameterBuilder());
+                        DaoSchemaDefinition schema = new SQLiteSchemaExtractor(database).Extract();
+                        string[] tables = schema.Tables.Select(table => table.Name).ToArray();
+                        IColumn[] columns = schema.Tables.Where(table => table.Name == "Doc").SelectMany(table => table.Columns).ToArray();
+                        return new ExtractOutcome(tables, Column(columns, "Fixed"), Column(columns, "Open"));
+                    }
+                    finally
+                    {
+                        SQLiteConnection.ClearAllPools();
+                        TryDelete(directory);
+                    }
+                })
+            .TheTest
+            .ShouldPass<ExtractOutcome>((because, _, outcome) =>
+            {
+                because.ItsTrue($"the schema holds Doc only, not the width table ({string.Join(",", outcome.Tables)})", outcome.Tables.SequenceEqual(new[] { "Doc" }));
+                because.ItsTrue($"Fixed is a 3-wide vector ({outcome.Fixed})", outcome.Fixed == "Vector/3");
+                because.ItsTrue($"Open is an open vector ({outcome.Open})", outcome.Open == "Vector/");
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        private static string Column(IColumn[] columns, string name)
+        {
+            IColumn? column = columns.FirstOrDefault(candidate => candidate.Name == name);
+            return column == null ? "missing" : $"{column.DataType}/{column.MaxLength}";
+        }
+
+        [UnitTest]
         public void IgnoreAWidthRowWhoseColumnIsNoLongerABlob()
         {
             When.A<string>("extracts a table re-created with raw SQL after its vector columns were recorded, Open now TEXT",
@@ -185,6 +228,8 @@ namespace Bam.Data.Schema.Tests
             {
             }
         }
+
+        private sealed record ExtractOutcome(string[] Tables, string Fixed, string Open);
 
         private sealed record FoldOutcome(string Upper, string Lower);
 

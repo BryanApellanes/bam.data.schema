@@ -116,14 +116,17 @@ namespace Bam.Data.SQLite
         /// <inheritdoc />
         public override ForeignKeyColumn[] GetForeignKeyColumns()
         {
-            string sql = @"SELECT sql 
+            // Only tables declare foreign keys. bam.data's vector width table and its triggers (bam.data#6) don't use the
+            // bracketed names the parser below expects, so they are left out with every other non-table object.
+            string sql = $@"SELECT sql 
 	FROM(
 		SELECT sql sql, type type, tbl_name tbl_name, name name from SQLITE_MASTER union all
 		SELECT sql, type, tbl_name, name from SQLITE_TEMP_MASTER
 	)
-WHERE type != 'meta'
+WHERE type = 'table'
 	AND sql NOTNULL
 	AND name NOT LIKE 'sqlite_%'
+	AND name <> '{SQLiteVectorWidths.TableName}'
 ORDER BY SUBSTR(type, 2, 1), name";
             List<ForeignKeyColumn> results = new List<ForeignKeyColumn>();
             Database.QuerySingleColumn<string>(sql).Each(createStatement =>
