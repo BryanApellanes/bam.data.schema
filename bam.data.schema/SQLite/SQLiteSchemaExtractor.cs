@@ -1,6 +1,7 @@
 ﻿using Bam.Data.Schema;
 using System.Data.SQLite;
 using System.Data;
+using System.Globalization;
 
 namespace Bam.Data.SQLite
 {
@@ -53,7 +54,7 @@ namespace Bam.Data.SQLite
             foreach (DataRow row in pragmaTable.Rows)
             {
                 string rowName = (string)row["name"];
-                if (rowName.Equals(columnName, StringComparison.OrdinalIgnoreCase))
+                if (SqliteNameComparer.Instance.Equals(rowName, columnName))
                 {
                     return (string)row["type"];
                 }
@@ -81,7 +82,7 @@ namespace Bam.Data.SQLite
         {
             if (IsRecordedVector(tableName, columnName) && GetVectorWidths()[new VectorColumnKey(tableName, columnName)] is int dimensions)
             {
-                return dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return dimensions.ToString(CultureInfo.InvariantCulture);
             }
             return string.Empty;
         }
@@ -232,8 +233,8 @@ ORDER BY SUBSTR(type, 2, 1), name";
                     DataTable rows = Database.GetDataTable($"SELECT TableName, ColumnName, Dimensions, IsOpenWidth FROM {SQLiteVectorWidths.TableName}");
                     foreach (DataRow row in rows.Rows)
                     {
-                        bool openWidth = Convert.ToInt64(row["IsOpenWidth"], System.Globalization.CultureInfo.InvariantCulture) == 1;
-                        int? dimensions = openWidth || row["Dimensions"] == DBNull.Value ? null : Convert.ToInt32(row["Dimensions"], System.Globalization.CultureInfo.InvariantCulture);
+                        bool openWidth = Convert.ToInt64(row["IsOpenWidth"], CultureInfo.InvariantCulture) == 1;
+                        int? dimensions = openWidth || row["Dimensions"] == DBNull.Value ? null : Convert.ToInt32(row["Dimensions"], CultureInfo.InvariantCulture);
                         widths[new VectorColumnKey((string)row["TableName"], (string)row["ColumnName"])] = dimensions;
                     }
                 }
@@ -249,10 +250,52 @@ ORDER BY SUBSTR(type, 2, 1), name";
             public static readonly VectorColumnKeyComparer Instance = new VectorColumnKeyComparer();
 
             public bool Equals(VectorColumnKey x, VectorColumnKey y) =>
-                StringComparer.OrdinalIgnoreCase.Equals(x.TableName, y.TableName) && StringComparer.OrdinalIgnoreCase.Equals(x.ColumnName, y.ColumnName);
+                SqliteNameComparer.Instance.Equals(x.TableName, y.TableName) && SqliteNameComparer.Instance.Equals(x.ColumnName, y.ColumnName);
 
             public int GetHashCode(VectorColumnKey key) =>
-                HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(key.TableName), StringComparer.OrdinalIgnoreCase.GetHashCode(key.ColumnName));
+                HashCode.Combine(SqliteNameComparer.Instance.GetHashCode(key.TableName), SqliteNameComparer.Instance.GetHashCode(key.ColumnName));
+        }
+
+        /// <summary>
+        /// Compares names the way SQLite does: A-Z match a-z, and every other character, non-ASCII letters included, only
+        /// itself. <see cref="StringComparer.OrdinalIgnoreCase"/> would also fold letters such as <c>Ä</c> and <c>ä</c>, which
+        /// SQLite keeps apart.
+        /// </summary>
+        private sealed class SqliteNameComparer : IEqualityComparer<string>
+        {
+            public static readonly SqliteNameComparer Instance = new SqliteNameComparer();
+
+            public bool Equals(string? x, string? y)
+            {
+                if (x is null || y is null)
+                {
+                    return x is null && y is null;
+                }
+                if (x.Length != y.Length)
+                {
+                    return false;
+                }
+                for (int i = 0; i < x.Length; i++)
+                {
+                    if (Fold(x[i]) != Fold(y[i]))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            public int GetHashCode(string name)
+            {
+                HashCode hash = new HashCode();
+                foreach (char c in name)
+                {
+                    hash.Add(Fold(c));
+                }
+                return hash.ToHashCode();
+            }
+
+            private static char Fold(char c) => c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
         }
 
         Dictionary<string, DataTable> _pragmaTables;

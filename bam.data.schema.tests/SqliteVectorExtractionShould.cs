@@ -99,6 +99,40 @@ namespace Bam.Data.Schema.Tests
         }
 
         [UnitTest]
+        public void FoldOnlyAsciiCaseAsSqliteDoes()
+        {
+            When.A<string>("extracts a vector column \u00C4 next to a plain BLOB \u00E4, names SQLite keeps apart",
+                () => TempDirectory(),
+                directory =>
+                {
+                    try
+                    {
+                        SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "fold.db")));
+                        database.ExecuteSql("CREATE TABLE Doc (Id INTEGER PRIMARY KEY)");
+                        SQLiteSqlStringBuilder add = new SQLiteSqlStringBuilder();
+                        add.WriteAddColumn("Doc", new VectorColumnAttribute(3) { Name = "\u00C4" });
+                        database.ExecuteSchemaScript(add, new SQLiteParameterBuilder());
+                        database.ExecuteSql("ALTER TABLE Doc ADD COLUMN \"\u00E4\" BLOB");
+                        SQLiteSchemaExtractor extractor = new SQLiteSchemaExtractor(database);
+                        return new FoldOutcome(Describe(extractor, "Doc", "\u00C4"), Describe(extractor, "Doc", "\u00E4"));
+                    }
+                    finally
+                    {
+                        SQLiteConnection.ClearAllPools();
+                        TryDelete(directory);
+                    }
+                })
+            .TheTest
+            .ShouldPass<FoldOutcome>((because, _, outcome) =>
+            {
+                because.ItsTrue($"the recorded column is a vector ({outcome.Upper})", outcome.Upper == "Vector/vector/3");
+                because.ItsTrue($"the other is still a byte array, not folded onto it ({outcome.Lower})", outcome.Lower == "ByteArray/BLOB/");
+            })
+            .SoBeHappy()
+            .UnlessItFailed();
+        }
+
+        [UnitTest]
         public void LeaveBlobsAloneWithoutAWidthTable()
         {
             When.A<string>("extracts a BLOB from a database with no vector columns",
@@ -151,6 +185,8 @@ namespace Bam.Data.Schema.Tests
             {
             }
         }
+
+        private sealed record FoldOutcome(string Upper, string Lower);
 
         private sealed record StaleOutcome(string Open, string Fixed);
 
