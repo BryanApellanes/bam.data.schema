@@ -1,4 +1,4 @@
-﻿using Bam.Data.Schema;
+using Bam.Data.Schema;
 using System.Data.SQLite;
 using System.Data;
 using System.Globalization;
@@ -10,8 +10,6 @@ namespace Bam.Data.SQLite
     /// </summary>
     public class SQLiteSchemaExtractor : DaoSchemaExtractor
     {
-        const string pragmaFormat = "PRAGMA TABLE_INFO('{0}')";
-        
         /// <summary>
         /// Initializes a new instance of <see cref="SQLiteSchemaExtractor"/> for the specified database.
         /// </summary>
@@ -306,9 +304,19 @@ ORDER BY SUBSTR(type, 2, 1), name";
         {
             if (!_pragmaTables.ContainsKey(tableName))
             {
-                _pragmaTables.Add(tableName, Database.GetDataTable(pragmaFormat.Format(tableName)));
+                _pragmaTables.Add(tableName, Database.GetDataTable(FormatPragmaTableInfoSql(tableName)));
             }
             return _pragmaTables[tableName];            
+        }
+
+        /// <summary>
+        /// Formats a <c>PRAGMA TABLE_INFO</c> query with <paramref name="tableName"/> quoted as an SQL string literal
+        /// (doubling every <c>'</c>), so table names from an untrusted SQLite file cannot inject SQL.
+        /// </summary>
+        public static string FormatPragmaTableInfoSql(string tableName)
+        {
+            ArgumentNullException.ThrowIfNull(tableName);
+            return $"PRAGMA TABLE_INFO('{tableName.Replace("'", "''")}')";
         }
     }
 }
